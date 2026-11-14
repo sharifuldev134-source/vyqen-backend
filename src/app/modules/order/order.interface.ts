@@ -1,39 +1,50 @@
-import { Types } from 'mongoose';
+import { Model, Types } from 'mongoose';
 
-export type IOrderItem = {
-  product: Types.ObjectId;
-  unitPrice: number;
-  quantity: number;
-  subtotal: number;
-};
-export type ICustomer = {
-  fullName: string;
-  phone: string;
-  deliveryAddress: string;
-  email?: string | null;
-  orderNotes?: string | null;
-};
-export type OrderStatus =
-  | 'Pending Confirmation'
-  | 'Processing'
-  | 'Shipped'
-  | 'Delivered'
-  | 'Cancelled';
-export type PaymentMethod = 'Cash on Delivery';
-//   | 'Mobile Banking (bKash/Nagad/Rocket)'
-//   | 'Bank Transfer';
-
-export type PaymentStatus = 'Unpaid' | 'Paid' | 'Refunded';
-export interface IOrder {
-  orderNumber: string; // e.g. RBT-2026-X8P9412
-  customer: ICustomer;
-  items: IOrderItem[];
-  subtotal: number;
-  shippingFee: number;
-  totalAmount: number;
-  paymentMethod: PaymentMethod;
-  paymentStatus: PaymentStatus;
-  status: OrderStatus;
-  whatsappQueryUrl?: string;
-  clientIp?: string;
+export interface IDeliveryDestination {
+  fullName: string; // e.g., "Rifat Miah"
+  contactPhone: string; // e.g., "+880 1700-000000"
+  email?: string; // e.g., "rifat@example.com"
+  city: string; // e.g., "Dhaka"
+  streetAddress: string; // e.g., "Gulshan Avenue, Road 45"
+  orderNotes?: string; // Description / Order Notes
 }
+
+export interface IPricingSummary {
+  subtotal: number; // e.g., 340
+  promoCode?: string; // e.g., "ORANGE15"
+  discount?: number; // e.g., 50
+  deliveryArea: 'inside_dhaka' | 'outside_dhaka';
+  deliveryCharge: number; // 60 (Inside Dhaka) or 120 (Outside Dhaka)
+  totalAmount: number; // Final payable amount
+}
+
+export interface IOrderItem {
+  productId: Types.ObjectId;
+  quantity: number;
+  price?: number; // Unit price at the time of purchase
+}
+
+export interface IOrder {
+  orderNumber?: string; // Auto-generated unique ID (e.g., "ORD-20261114-001")
+  items: IOrderItem[];
+  deliveryDestination: IDeliveryDestination;
+  pricing: IPricingSummary;
+  orderStatus:
+  | 'pending'
+  | 'confirmed'
+  | 'processing'
+  | 'shipped'
+  | 'delivered'
+  | 'cancelled';
+  paymentStatus: 'unpaid' | 'paid' | 'refunded';
+  paymentMethod?: string; // e.g., 'cod' | 'online'
+}
+
+export type OrderModel = Model<IOrder>;
+
+export type IOrderFilters = {
+  searchTerm?: string;
+  orderStatus?: string;
+  paymentStatus?: string;
+  deliveryArea?: string;
+};

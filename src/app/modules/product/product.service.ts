@@ -14,22 +14,26 @@ const createProductToDB = async (
   payload: IProduct,
   files: Express.Multer.File[],
 ): Promise<IProduct> => {
-  // Validate category
+  // 1. Validate Category ID format
   if (!Types.ObjectId.isValid(payload.category)) {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Invalid Category ID format');
   }
 
-  const isCategoryExist = await Category.findById(payload.category);
-  if (!isCategoryExist) {
+  // 2. Run Category check and Cloudinary image upload concurrently in parallel
+  const [categoryDoc, uploadedUrls] = await Promise.all([
+    Category.findById(payload.category)
+      .select('_id name displayOrder isActive')
+      .lean(),
+    files && files.length > 0
+      ? uploadMultipleToCloudinary(files, 'vyqen/products')
+      : Promise.resolve([]),
+  ]);
+
+  if (!categoryDoc) {
     throw new ApiError(StatusCodes.NOT_FOUND, 'Category does not exist');
   }
 
-  // Upload files to Cloudinary if provided
-  let uploadedUrls: string[] = [];
-  if (files && files.length > 0) {
-    uploadedUrls = await uploadMultipleToCloudinary(files, 'vyqen/products');
-  }
-
+  // 3. Assemble images
   const existingImages = Array.isArray(payload.images)
     ? payload.images
     : payload.images
@@ -45,19 +49,19 @@ const createProductToDB = async (
     );
   }
 
-  const result = await Product.create(payload);
+  // 4. Create Product and increment Category designCount in parallel
+  const [createdProduct] = await Promise.all([
+    Product.create(payload),
+    Category.findByIdAndUpdate(payload.category, {
+      $inc: { designCount: 1 },
+    }).exec(),
+  ]);
 
-  // Increment designCount in Category
-  await Category.findByIdAndUpdate(payload.category, {
-    $inc: { designCount: 1 },
-  });
+  // 5. Build response without extra findById / populate database query
+  const productData: any = createdProduct.toObject();
+  productData.category = categoryDoc;
 
-  const populatedResult = await Product.findById(result._id).populate(
-    'category',
-    'name displayOrder isActive',
-  );
-
-  return populatedResult || result;
+  return productData;
 };
 
 const getAllProductsFromDB = async (query: Record<string, unknown>) => {
@@ -99,7 +103,9 @@ const getAllProductsFromDB = async (query: Record<string, unknown>) => {
 
   // Filter by badge
   if (badge) {
-    anyConditions.push({ badge: { $regex: String(badge).trim(), $options: 'i' } });
+    anyConditions.push({
+      badge: { $regex: String(badge).trim(), $options: 'i' },
+    });
   }
 
   // Filter by inStock
@@ -146,14 +152,16 @@ const getAllProductsFromDB = async (query: Record<string, unknown>) => {
     sortConditions['createdAt'] = -1;
   }
 
-  const result = await Product.find(whereConditions)
-    .populate('category', 'name displayOrder isActive')
-    .sort(sortConditions)
-    .skip(skip)
-    .limit(size)
-    .lean();
-
-  const total = await Product.countDocuments(whereConditions);
+  // Run find and countDocuments in parallel
+  const [result, total] = await Promise.all([
+    Product.find(whereConditions)
+      .populate('category', 'name displayOrder isActive')
+      .sort(sortConditions)
+      .skip(skip)
+      .limit(size)
+      .lean(),
+    Product.countDocuments(whereConditions),
+  ]);
 
   return {
     meta: {
@@ -171,16 +179,15 @@ const getSingleProductFromDB = async (id: string): Promise<IProduct | null> => {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Invalid Product ID format');
   }
 
-  const result = await Product.findById(id).populate(
-    'category',
-    'name displayOrder isActive',
-  );
+  const result = await Product.findById(id)
+    .populate('category', 'name displayOrder isActive')
+    .lean();
 
   if (!result) {
     throw new ApiError(StatusCodes.NOT_FOUND, 'Product not found');
   }
 
-  return result;
+  return result as IProduct;
 };
 
 const updateProductToDB = async (
@@ -192,12 +199,19 @@ const updateProductToDB = async (
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Invalid Product ID format');
   }
 
-  const isExist = await Product.findById(id);
+  // Run initial existing product check and image upload in parallel
+  const [isExist, uploadedUrls] = await Promise.all([
+    Product.findById(id).select('category images').lean(),
+    files && files.length > 0
+      ? uploadMultipleToCloudinary(files, 'vyqen/products')
+      : Promise.resolve([]),
+  ]);
+
   if (!isExist) {
     throw new ApiError(StatusCodes.NOT_FOUND, 'Product not found');
   }
 
-  // If category is changing, update designCount
+  // If category is changing, update designCount in parallel
   if (
     payload.category &&
     payload.category.toString() !== isExist.category.toString()
@@ -205,43 +219,93 @@ const updateProductToDB = async (
     if (!Types.ObjectId.isValid(payload.category)) {
       throw new ApiError(StatusCodes.BAD_REQUEST, 'Invalid Category ID format');
     }
-    const isNewCategoryExist = await Category.findById(payload.category);
+    const isNewCategoryExist = await Category.findById(payload.category)
+      .select('_id')
+      .lean();
     if (!isNewCategoryExist) {
       throw new ApiError(StatusCodes.NOT_FOUND, 'New category does not exist');
     }
 
-    // Decrement old category count, increment new category count
-    await Category.findByIdAndUpdate(isExist.category, {
-      $inc: { designCount: -1 },
-    });
-    await Category.findByIdAndUpdate(payload.category, {
-      $inc: { designCount: 1 },
-    });
+    await Promise.all([
+      Category.findByIdAndUpdate(isExist.category, {
+        $inc: { designCount: -1 },
+      }).exec(),
+      Category.findByIdAndUpdate(payload.category, {
+        $inc: { designCount: 1 },
+      }).exec(),
+    ]);
   }
 
-  // Handle uploaded images
-  let uploadedUrls: string[] = [];
-  if (files && files.length > 0) {
-    uploadedUrls = await uploadMultipleToCloudinary(files, 'vyqen/products');
+  // Handle image deletions and updates
+  let currentImages = [...(isExist.images || [])];
+
+  // 1. If deleteImages is provided, remove those images
+  const toDeleteImages = (payload as any).deleteImages;
+  if (toDeleteImages && Array.isArray(toDeleteImages) && toDeleteImages.length > 0) {
+    const toDeleteSet = new Set(toDeleteImages);
+    const removedFromList = currentImages.filter(img => toDeleteSet.has(img));
+    currentImages = currentImages.filter(img => !toDeleteSet.has(img));
+
+    // Delete removed images from Cloudinary in background
+    if (removedFromList.length > 0) {
+      Promise.all(
+        removedFromList.map(imgUrl => {
+          const publicId = getPublicIdFromUrl(imgUrl);
+          return publicId ? deleteFromCloudinary(publicId) : Promise.resolve();
+        }),
+      ).catch(err => {
+        console.error('Background Cloudinary delete error:', err);
+      });
+    }
   }
 
+  // 2. If images array (kept images) is provided
   if (payload.images !== undefined) {
-    const existingImages = Array.isArray(payload.images)
+    const keptImages = Array.isArray(payload.images)
       ? payload.images
       : payload.images
         ? [payload.images]
         : [];
-    payload.images = [...existingImages, ...uploadedUrls];
+
+    // Background cleanup of any image not included in keptImages
+    const keptSet = new Set(keptImages);
+    const removedImages = currentImages.filter(img => !keptSet.has(img));
+    if (removedImages.length > 0) {
+      Promise.all(
+        removedImages.map(imgUrl => {
+          const publicId = getPublicIdFromUrl(imgUrl);
+          return publicId ? deleteFromCloudinary(publicId) : Promise.resolve();
+        }),
+      ).catch(err => {
+        console.error('Background Cloudinary delete error:', err);
+      });
+    }
+
+    payload.images = [...keptImages, ...uploadedUrls];
   } else if (uploadedUrls.length > 0) {
-    payload.images = [...isExist.images, ...uploadedUrls];
+    payload.images = [...currentImages, ...uploadedUrls];
+  } else if (toDeleteImages) {
+    payload.images = currentImages;
   }
+
+  // Ensure product still has at least 1 image
+  if (payload.images !== undefined && payload.images.length === 0) {
+    throw new ApiError(
+      StatusCodes.BAD_REQUEST,
+      'Product must have at least one image',
+    );
+  }
+
+  delete (payload as any).deleteImages;
 
   const result = await Product.findByIdAndUpdate(id, payload, {
     new: true,
     runValidators: true,
-  }).populate('category', 'name displayOrder isActive');
+  })
+    .populate('category', 'name displayOrder isActive')
+    .lean();
 
-  return result;
+  return result as IProduct;
 };
 
 const deleteProductFromDB = async (id: string): Promise<IProduct | null> => {
@@ -249,30 +313,37 @@ const deleteProductFromDB = async (id: string): Promise<IProduct | null> => {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Invalid Product ID format');
   }
 
-  const isExist = await Product.findById(id);
+  const isExist = await Product.findById(id).lean();
   if (!isExist) {
     throw new ApiError(StatusCodes.NOT_FOUND, 'Product not found');
   }
 
-  // Delete images from Cloudinary
-  if (isExist.images && isExist.images.length > 0) {
-    for (const imgUrl of isExist.images) {
-      const publicId = getPublicIdFromUrl(imgUrl);
-      if (publicId) {
-        await deleteFromCloudinary(publicId);
-      }
-    }
+  // Delete product and update Category count in parallel
+  const deleteTasks: Promise<any>[] = [Product.findByIdAndDelete(id)];
+
+  if (isExist.category) {
+    deleteTasks.push(
+      Category.findByIdAndUpdate(isExist.category, {
+        $inc: { designCount: -1 },
+      }).exec(),
+    );
   }
 
-  // Decrement category designCount
-  if (isExist.category) {
-    await Category.findByIdAndUpdate(isExist.category, {
-      $inc: { designCount: -1 },
+  await Promise.all(deleteTasks);
+
+  // Clean up images in Cloudinary asynchronously in background (won't block response)
+  if (isExist.images && isExist.images.length > 0) {
+    Promise.all(
+      isExist.images.map(imgUrl => {
+        const publicId = getPublicIdFromUrl(imgUrl);
+        return publicId ? deleteFromCloudinary(publicId) : Promise.resolve();
+      }),
+    ).catch(err => {
+      console.error('Background Cloudinary cleanup error:', err);
     });
   }
 
-  const result = await Product.findByIdAndDelete(id);
-  return result;
+  return isExist as IProduct;
 };
 
 export const ProductService = {

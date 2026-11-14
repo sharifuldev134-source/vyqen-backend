@@ -19,7 +19,6 @@ import downloadImage from '../../../util/file/downloadImage';
 import { USER_ROLES } from '../../../enums/user';
 import deleteFile from '../../../util/file/deleteFile';
 import { IUser } from '../user/user.interface';
-import { verifyAppleToken } from '../../../helpers/appleHelper';
 
 
 

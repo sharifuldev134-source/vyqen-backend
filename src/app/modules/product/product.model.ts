@@ -46,6 +46,7 @@ const productSchema = new Schema<IProduct, ProductModel>(
       type: Schema.Types.ObjectId,
       ref: 'Category',
       required: [true, 'Category is required'],
+      index: true,
     },
     badge: {
       type: String,
@@ -66,6 +67,7 @@ const productSchema = new Schema<IProduct, ProductModel>(
       type: Number,
       required: [true, 'Price is required'],
       min: [0, 'Price must be positive'],
+      index: true,
     },
     originalPrice: {
       type: Number,
@@ -74,6 +76,7 @@ const productSchema = new Schema<IProduct, ProductModel>(
     inStock: {
       type: Boolean,
       default: true,
+      index: true,
     },
     stockStatusText: {
       type: String,
@@ -92,7 +95,21 @@ const productSchema = new Schema<IProduct, ProductModel>(
   },
   {
     timestamps: true,
+    toJSON: {
+      virtuals: true,
+    },
   },
 );
+
+// Indexes for high performance querying and sorting
+productSchema.index({ category: 1, createdAt: -1 });
+productSchema.index({ createdAt: -1 });
+productSchema.index({ price: 1, inStock: 1 });
+productSchema.index({
+  title: 'text',
+  shortDescription: 'text',
+  fullDescription: 'text',
+  badge: 'text',
+});
 
 export const Product = model<IProduct, ProductModel>('Product', productSchema);

@@ -1,30 +1,44 @@
-import { Types } from 'mongoose';
+import { Model, Types } from 'mongoose';
 
-type ITechnicalSpecs = {
-  display: string;
-  battery: string;
-  sensors: string[];
-  connectivity: string;
-  dimensions: string;
-  weight: string;
-  materials: string;
+// Specifications সাব-অবজেক্টের জন্য ইন্টারফেস
+export interface IProductSpecifications {
+  output: string; // যেমন: "650 lm"
+  power: string; // যেমন: "6W Integrated Warm LED"
+  craft: string; // যেমন: "Mouth-blown Amber Glass, Aged Brushed Brass"
+  warranty?: string; // যেমন: "5y Warranty"
+  isInsured?: boolean; // যেমন: true ("Insured")
+}
+
+// মূল Product ইন্টারফেস
+export interface IProduct {
+  title: string; // "Solis Amber Luminaire"
+  category: Types.ObjectId; // "TABLE LAMP"
+  badge?: string; // "BEST SELLER" (ঐচ্ছিক)
+
+  shortDescription: string; // কার্ডের ছোট বিবরণ
+  fullDescription: string; // মডাল/ডিটেইলস পেজের বিস্তারিত বিবরণ
+
+  price: number; // বর্তমান দাম: 340
+  originalPrice?: number; // আগের দাম (ডিসকাউন্ট থাকলে): 420
+
+  inStock: boolean; // true ("In Stock")
+  stockStatusText?: string; // "In Stock (Ready to dispatch)"
+
+  images: string[]; // মেইন ইমেজ ও থাম্বনেইল গ্যালারির URL অ্যারে
+
+  specifications: IProductSpecifications;
+}
+
+
+export type IProductFilters = {
+  searchTerm?: string;
+  category?: string;
+  badge?: string;
+  inStock?: boolean | string;
+  minPrice?: number | string;
+  maxPrice?: number | string;
 };
 
-type IProduct = {
-  name: string;
-  slug: string;
-  tagline: string;
-  description: string;
-  price: number;
-  originalPrice?: number | null;
-  category: Types.ObjectId;
-  inStock: boolean;
-  stockCount: number;
-  badge?: string; // e.g. 'Bestseller', 'Customer Favorite'
-  rating?: number;
-  reviewCount?: number;
-  image: string[];
-  features: string[];
-  technicalSpecs: ITechnicalSpecs;
-  inTheBox: string[];
-};
+
+export type ProductModel = Model<IProduct>;
+

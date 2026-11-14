@@ -1,5 +1,6 @@
-import { v2 as cloudinary } from 'cloudinary';
+import { UploadApiResponse, v2 as cloudinary } from 'cloudinary';
 import dotenv from 'dotenv';
+import multer from 'multer';
 
 dotenv.config();
 
@@ -11,17 +12,13 @@ cloudinary.config({
 
 export default cloudinary;
 
-import multer from 'multer';
-
 // store file in memory as a buffer, so we can stream it to Cloudinary
 const storage = multer.memoryStorage();
 
 export const upload = multer({
   storage,
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
+  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit
 });
-
-import { UploadApiResponse } from 'cloudinary';
 
 export const uploadToCloudinary = (
   fileBuffer: Buffer,
@@ -41,11 +38,38 @@ export const uploadToCloudinary = (
   });
 };
 
+export const uploadMultipleToCloudinary = async (
+  files: Express.Multer.File[],
+  folder = 'uploads',
+): Promise<string[]> => {
+  if (!files || files.length === 0) return [];
+  const uploadPromises = files.map(file =>
+    uploadToCloudinary(file.buffer, folder),
+  );
+  const results = await Promise.all(uploadPromises);
+  return results.map(result => result.secure_url);
+};
+
+export const getPublicIdFromUrl = (url: string): string | null => {
+  try {
+    const splitUpload = url.split('/upload/');
+    if (splitUpload.length < 2) return null;
+    const afterUpload = splitUpload[1];
+    const withoutVersion = afterUpload.replace(/^v\d+\//, '');
+    const publicId = withoutVersion.substring(
+      0,
+      withoutVersion.lastIndexOf('.'),
+    );
+    return publicId || null;
+  } catch {
+    return null;
+  }
+};
+
 export const deleteFromCloudinary = async (publicId: string) => {
   try {
     await cloudinary.uploader.destroy(publicId);
   } catch (error) {
     console.error('Failed to delete old image from Cloudinary:', error);
-    // eita throw na kore just log korlei valo, update flow block hobe na
   }
 };

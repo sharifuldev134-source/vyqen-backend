@@ -308,6 +308,37 @@ const updateProductToDB = async (
   return result as IProduct;
 };
 
+const updateProductStatusToDB = async (
+  id: string,
+  payload: { badge?: string; inStock?: boolean },
+): Promise<IProduct> => {
+  if (!Types.ObjectId.isValid(id)) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, 'Invalid Product ID format');
+  }
+
+  const update: Record<string, unknown> = {};
+  if (payload.badge !== undefined) update.badge = String(payload.badge).trim();
+  if (payload.inStock !== undefined) update.inStock = payload.inStock;
+
+  if (Object.keys(update).length === 0) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, 'Provide badge or inStock');
+  }
+
+  const result = await Product.findByIdAndUpdate(
+    id,
+    { $set: update },
+    { new: true, runValidators: true },
+  )
+    .populate('category', 'name displayOrder isActive')
+    .lean();
+
+  if (!result) {
+    throw new ApiError(StatusCodes.NOT_FOUND, 'Product not found');
+  }
+
+  return result as IProduct;
+};
+
 const deleteProductFromDB = async (id: string): Promise<IProduct | null> => {
   if (!Types.ObjectId.isValid(id)) {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Invalid Product ID format');
@@ -351,5 +382,6 @@ export const ProductService = {
   getAllProductsFromDB,
   getSingleProductFromDB,
   updateProductToDB,
+  updateProductStatusToDB,
   deleteProductFromDB,
 };

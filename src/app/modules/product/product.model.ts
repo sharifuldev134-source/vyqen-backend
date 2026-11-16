@@ -80,7 +80,7 @@ const productSchema = new Schema<IProduct, ProductModel>(
     },
     stockStatusText: {
       type: String,
-      default: 'In Stock (Ready to dispatch)',
+      default: 'In Stock',
       trim: true,
     },
     images: {

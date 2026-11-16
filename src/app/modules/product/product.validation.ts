@@ -57,7 +57,19 @@ const updateProductZodSchema = z.object({
   }),
 });
 
+const updateProductStatusZodSchema = z.object({
+  body: z
+    .object({
+      badge: z.string().trim().optional(), // "" clears the badge
+      inStock: z.boolean().optional(),
+    })
+    .refine(b => b.badge !== undefined || b.inStock !== undefined, {
+      message: 'Provide badge or inStock',
+    }),
+});
+
 export const ProductValidation = {
+  updateProductStatusZodSchema,
   createProductZodSchema,
   updateProductZodSchema,
 };

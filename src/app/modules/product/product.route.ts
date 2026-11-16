@@ -36,6 +36,14 @@ router.patch(
   ProductController.updateProduct,
 );
 
+// Update only badge and/or inStock (Admin only, JSON body)
+router.patch(
+  '/update-status/:id',
+  auth(USER_ROLES.ADMIN),
+  validateRequest(ProductValidation.updateProductStatusZodSchema),
+  ProductController.updateProductStatus,
+);
+
 // Delete product
 router.delete(
   '/delete/:id',

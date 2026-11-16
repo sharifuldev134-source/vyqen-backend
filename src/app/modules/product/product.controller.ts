@@ -59,6 +59,22 @@ const updateProduct = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+const updateProductStatus = catchAsync(async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { badge, inStock } = req.body;
+  const result = await ProductService.updateProductStatusToDB(id, {
+    badge,
+    inStock,
+  });
+
+  sendResponse(res, {
+    success: true,
+    statusCode: StatusCodes.OK,
+    message: 'Product status updated successfully',
+    data: result,
+  });
+});
+
 const deleteProduct = catchAsync(async (req: Request, res: Response) => {
   const { id } = req.params;
   const result = await ProductService.deleteProductFromDB(id);
@@ -76,5 +92,6 @@ export const ProductController = {
   getAllProducts,
   getSingleProduct,
   updateProduct,
+  updateProductStatus,
   deleteProduct,
 };

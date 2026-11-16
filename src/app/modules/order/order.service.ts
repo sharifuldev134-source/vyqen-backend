@@ -3,16 +3,48 @@ import { Types } from 'mongoose';
 import ApiError from '../../../errors/ApiError';
 import { Product } from '../product/product.model';
 import { IOrder } from './order.interface';
+import { calculatePricing, DELIVERY_CHARGES } from './order.constant';
 import { Order } from './order.model';
+
+const MAX_PAGE_SIZE = 100;
+const MAX_ORDER_NUMBER_RETRY = 3;
+
+// Only these fields can be used for sorting (prevents sorting on unindexed/arbitrary fields)
+const SORTABLE_FIELDS: Record<string, string> = {
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt',
+  orderNumber: 'orderNumber',
+  totalAmount: 'pricing.totalAmount',
+};
+
+const PRODUCT_POPULATE = {
+  path: 'items.productId',
+  select: 'title images price',
+  strictPopulate: false,
+};
+
+// Escape user input before using it in $regex (prevents regex injection / ReDoS)
+const escapeRegex = (value: string) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const toDate = (value: unknown, endOfDay = false): Date | null => {
+  const raw = String(value).trim();
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return null;
+  // "2026-11-16" style (date only) -> include the whole day for endDate
+  if (endOfDay && /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    date.setUTCHours(23, 59, 59, 999);
+  }
+  return date;
+};
 
 const generateOrderNumber = (): string => {
   const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-  const randomSuffix = Math.floor(1000 + Math.random() * 9000);
+  const randomSuffix = Math.floor(100000 + Math.random() * 900000);
   return `VYQ-${dateStr}-${randomSuffix}`;
 };
 
 const createOrderToDB = async (payload: IOrder): Promise<IOrder> => {
-  // Validate items
   if (!payload.items || payload.items.length === 0) {
     throw new ApiError(
       StatusCodes.BAD_REQUEST,
@@ -20,22 +52,28 @@ const createOrderToDB = async (payload: IOrder): Promise<IOrder> => {
     );
   }
 
-  // Validate all productIds
-  const productIds = payload.items.map(item => item.productId);
-  for (const pid of productIds) {
+  // Validate ids + merge duplicate products (same product sent twice)
+  const mergedItems = new Map<string, (typeof payload.items)[number]>();
+  for (const item of payload.items) {
+    const pid = String(item.productId);
     if (!Types.ObjectId.isValid(pid)) {
       throw new ApiError(
         StatusCodes.BAD_REQUEST,
         `Invalid Product ID format: ${pid}`,
       );
     }
+    const existing = mergedItems.get(pid);
+    if (existing) {
+      existing.quantity += item.quantity;
+    } else {
+      mergedItems.set(pid, { ...item });
+    }
   }
 
-  // Check product existence and fetch current prices
-  const existingProducts = await Product.find({
-    _id: { $in: productIds },
-  })
-    .select('_id title price inStock')
+  const productIds = [...mergedItems.keys()];
+
+  const existingProducts = await Product.find({ _id: { $in: productIds } })
+    .select('_id title images price inStock')
     .lean();
 
   if (existingProducts.length !== productIds.length) {
@@ -45,35 +83,76 @@ const createOrderToDB = async (payload: IOrder): Promise<IOrder> => {
     );
   }
 
-  const productPriceMap = new Map(
-    existingProducts.map(p => [p._id.toString(), p.price]),
-  );
+  const productMap = new Map(existingProducts.map(p => [String(p._id), p]));
 
-  // Set unit price on each item snapshot
-  payload.items = payload.items.map(item => ({
+  const outOfStock = existingProducts.find(p => p.inStock === false);
+  if (outOfStock) {
+    throw new ApiError(
+      StatusCodes.BAD_REQUEST,
+      `"${outOfStock.title}" is out of stock`,
+    );
+  }
+
+  // Unit price always comes from DB (client price is never trusted)
+  payload.items = [...mergedItems.entries()].map(([pid, item]) => ({
     ...item,
-    price: item.price ?? productPriceMap.get(item.productId.toString()) ?? 0,
+    price: productMap.get(pid)?.price ?? 0,
   }));
 
-  // Auto-generate unique order number
-  payload.orderNumber = generateOrderNumber();
+  // Pricing is calculated on the server:
+  // subtotal (products only) + deliveryCharge (separate) - discount = totalAmount
+  const subtotal = payload.items.reduce(
+    (sum, item) => sum + (item.price ?? 0) * item.quantity,
+    0,
+  );
+  if (!DELIVERY_CHARGES[payload.pricing?.deliveryArea]) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, 'Invalid delivery area');
+  }
+  payload.pricing = calculatePricing(
+    subtotal,
+    payload.pricing.deliveryArea,
+    payload.pricing.discount,
+    payload.pricing.promoCode,
+  );
 
-  // Set default statuses if not provided
   payload.orderStatus = payload.orderStatus || 'pending';
   payload.paymentStatus = payload.paymentStatus || 'unpaid';
   payload.paymentMethod = payload.paymentMethod || 'cod';
 
-  const result = await Order.create(payload);
+  // Retry on the (rare) duplicate orderNumber collision
+  let created;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      payload.orderNumber = generateOrderNumber();
+      created = await Order.create(payload);
+      break;
+    } catch (error: any) {
+      const isDuplicateOrderNumber =
+        error?.code === 11000 && error?.keyPattern?.orderNumber;
+      if (!isDuplicateOrderNumber || attempt >= MAX_ORDER_NUMBER_RETRY) {
+        throw error;
+      }
+    }
+  }
 
-  const populatedResult = await Order.findById(result._id)
-    .populate({
-      path: 'items.productId',
-      select: 'title images price',
-      strictPopulate: false,
-    })
-    .lean();
+  // Build populated response from already-fetched products (no extra DB query)
+  const order: any = created.toObject();
+  order.items = order.items.map((item: any) => {
+    const product = productMap.get(String(item.productId));
+    return {
+      ...item,
+      productId: product
+        ? {
+            _id: product._id,
+            title: product.title,
+            images: product.images,
+            price: product.price,
+          }
+        : item.productId,
+    };
+  });
 
-  return populatedResult || (result.toObject() as IOrder);
+  return order as IOrder;
 };
 
 const getAllOrdersFromDB = async (query: Record<string, unknown>) => {
@@ -88,101 +167,73 @@ const getAllOrdersFromDB = async (query: Record<string, unknown>) => {
     deliveryArea,
     startDate,
     endDate,
-    ...filterData
   } = query;
 
-  const anyConditions: any[] = [];
+  const where: Record<string, any> = {};
 
-  // Search by searchTerm
   if (searchTerm) {
-    const searchRegex = String(searchTerm).trim();
-    anyConditions.push({
-      $or: [
-        { orderNumber: { $regex: searchRegex, $options: 'i' } },
-        {
-          'deliveryDestination.fullName': {
-            $regex: searchRegex,
-            $options: 'i',
-          },
-        },
-        {
-          'deliveryDestination.contactPhone': {
-            $regex: searchRegex,
-            $options: 'i',
-          },
-        },
-        { 'deliveryDestination.email': { $regex: searchRegex, $options: 'i' } },
-        { 'deliveryDestination.city': { $regex: searchRegex, $options: 'i' } },
-      ],
-    });
+    const search = escapeRegex(String(searchTerm).trim());
+    if (search) {
+      const regex = { $regex: search, $options: 'i' };
+      where.$or = [
+        { orderNumber: regex },
+        { 'deliveryDestination.fullName': regex },
+        { 'deliveryDestination.contactPhone': regex },
+        { 'deliveryDestination.email': regex },
+        { 'deliveryDestination.city': regex },
+      ];
+    }
   }
 
-  // Filter by orderStatus
-  if (orderStatus) {
-    anyConditions.push({ orderStatus });
-  }
+  // String() blocks operator injection like ?orderStatus[$ne]=x
+  if (orderStatus) where.orderStatus = String(orderStatus);
+  if (paymentStatus) where.paymentStatus = String(paymentStatus);
+  if (deliveryArea) where['pricing.deliveryArea'] = String(deliveryArea);
 
-  // Filter by paymentStatus
-  if (paymentStatus) {
-    anyConditions.push({ paymentStatus });
-  }
-
-  // Filter by deliveryArea
-  if (deliveryArea) {
-    anyConditions.push({ 'pricing.deliveryArea': deliveryArea });
-  }
-
-  // Date range filter
   if (startDate || endDate) {
-    const dateCondition: { $gte?: Date; $lte?: Date } = {};
-    if (startDate) {
-      dateCondition.$gte = new Date(startDate as string);
+    const range: { $gte?: Date; $lte?: Date } = {};
+    const from = startDate ? toDate(startDate) : null;
+    const to = endDate ? toDate(endDate, true) : null;
+    if (startDate && !from) {
+      throw new ApiError(StatusCodes.BAD_REQUEST, 'Invalid startDate');
     }
-    if (endDate) {
-      dateCondition.$lte = new Date(endDate as string);
+    if (endDate && !to) {
+      throw new ApiError(StatusCodes.BAD_REQUEST, 'Invalid endDate');
     }
-    anyConditions.push({ createdAt: dateCondition });
+    if (from) range.$gte = from;
+    if (to) range.$lte = to;
+    where.createdAt = range;
   }
 
-  // Other exact match filters
-  if (Object.keys(filterData).length > 0) {
-    const filterConditions = Object.entries(filterData).map(
-      ([field, value]) => ({
-        [field]: value,
-      }),
-    );
-    anyConditions.push({ $and: filterConditions });
-  }
-
-  const whereConditions =
-    anyConditions.length > 0 ? { $and: anyConditions } : {};
-
-  // Pagination setup
+  // Pagination
   const pages = Math.max(1, parseInt(page as string) || 1);
-  const size = Math.max(1, parseInt(limit as string) || 10);
+  const size = Math.min(
+    MAX_PAGE_SIZE,
+    Math.max(1, parseInt(limit as string) || 10),
+  );
   const skip = (pages - 1) * size;
 
-  // Sorting setup
-  const sortConditions: { [key: string]: 1 | -1 } = {};
-  if (sortBy) {
-    sortConditions[sortBy as string] = sortOrder === 'asc' ? 1 : -1;
-  } else {
-    sortConditions['createdAt'] = -1;
-  }
+  // Sorting (whitelisted) + _id tie-breaker for stable pagination
+  const sortField = SORTABLE_FIELDS[String(sortBy)] || 'createdAt';
+  const sort: Record<string, 1 | -1> = {
+    [sortField]: sortOrder === 'asc' ? 1 : -1,
+    _id: -1,
+  };
 
-  // Parallel find and count queries
-  const [result, total] = await Promise.all([
-    Order.find(whereConditions)
-      .populate({
-        path: 'items.productId',
-        select: 'title images price',
-        strictPopulate: false,
-      })
-      .sort(sortConditions)
+  const hasFilter = Object.keys(where).length > 0;
+
+  const [data, total] = await Promise.all([
+    Order.find(where)
+      .select('-__v')
+      .populate(PRODUCT_POPULATE)
+      .sort(sort)
       .skip(skip)
       .limit(size)
       .lean(),
-    Order.countDocuments(whereConditions),
+    // metadata count is O(1) when there is no filter
+    hasFilter
+      ? Order.countDocuments(where)
+      : Order.estimatedDocumentCount(),
   ]);
 
   return {
@@ -192,21 +243,20 @@ const getAllOrdersFromDB = async (query: Record<string, unknown>) => {
       total,
       totalPage: Math.ceil(total / size),
     },
-    data: result,
+    data,
   };
 };
 
-const getSingleOrderFromDB = async (id: string): Promise<IOrder | null> => {
-  const query = Types.ObjectId.isValid(id)
-    ? { $or: [{ _id: id }, { orderNumber: id }] }
-    : { orderNumber: id };
+const getSingleOrderFromDB = async (id: string): Promise<IOrder> => {
+  // ObjectId and orderNumber are mutually exclusive formats, so pick one
+  // indexed lookup instead of an $or query.
+  const filter = Types.ObjectId.isValid(id)
+    ? { _id: id }
+    : { orderNumber: String(id).trim() };
 
-  const result = await Order.findOne(query)
-    .populate({
-      path: 'items.productId',
-      select: 'title images price',
-      strictPopulate: false,
-    })
+  const result = await Order.findOne(filter)
+    .select('-__v')
+    .populate(PRODUCT_POPULATE)
     .lean();
 
   if (!result) {
@@ -216,44 +266,123 @@ const getSingleOrderFromDB = async (id: string): Promise<IOrder | null> => {
   return result as IOrder;
 };
 
+// Turn nested partial objects into dot-notation so a partial update of
+// deliveryDestination / pricing doesn't overwrite the whole sub-document.
+const flattenNested = (
+  prefix: string,
+  value: Record<string, unknown> | undefined,
+  target: Record<string, unknown>,
+) => {
+  if (!value) return;
+  for (const [key, val] of Object.entries(value)) {
+    if (val !== undefined) target[`${prefix}.${key}`] = val;
+  }
+};
+
 const updateOrderToDB = async (
   id: string,
   payload: Partial<IOrder>,
-): Promise<IOrder | null> => {
+): Promise<IOrder> => {
   if (!Types.ObjectId.isValid(id)) {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Invalid Order ID format');
   }
 
-  const isExist = await Order.findById(id).lean();
-  if (!isExist) {
-    throw new ApiError(StatusCodes.NOT_FOUND, 'Order not found');
+  // Whitelist updatable fields (items / orderNumber must never change here)
+  const { orderStatus, paymentStatus, paymentMethod } = payload;
+  const update: Record<string, unknown> = {};
+  if (orderStatus) update.orderStatus = orderStatus;
+  if (paymentStatus) update.paymentStatus = paymentStatus;
+  if (paymentMethod) update.paymentMethod = paymentMethod;
+  flattenNested('deliveryDestination', payload.deliveryDestination as any, update);
+
+  // Pricing changes (area / discount / promo) -> recalculate charge + total
+  if (payload.pricing) {
+    const current = await Order.findById(id).select('pricing').lean();
+    if (!current) {
+      throw new ApiError(StatusCodes.NOT_FOUND, 'Order not found');
+    }
+    const area = payload.pricing.deliveryArea ?? current.pricing.deliveryArea;
+    if (!DELIVERY_CHARGES[area]) {
+      throw new ApiError(StatusCodes.BAD_REQUEST, 'Invalid delivery area');
+    }
+    flattenNested(
+      'pricing',
+      calculatePricing(
+        current.pricing.subtotal,
+        area,
+        payload.pricing.discount ?? current.pricing.discount,
+        payload.pricing.promoCode ?? current.pricing.promoCode,
+      ) as any,
+      update,
+    );
   }
 
-  const result = await Order.findByIdAndUpdate(id, payload, {
-    new: true,
-    runValidators: true,
-  })
-    .populate({
-      path: 'items.productId',
-      select: 'title images price',
-      strictPopulate: false,
-    })
+  if (Object.keys(update).length === 0) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, 'No valid fields to update');
+  }
+
+  // Single query: null result means not found (no pre-check findById)
+  const result = await Order.findByIdAndUpdate(
+    id,
+    { $set: update },
+    { new: true, runValidators: true },
+  )
+    .select('-__v')
+    .populate(PRODUCT_POPULATE)
     .lean();
+
+  if (!result) {
+    throw new ApiError(StatusCodes.NOT_FOUND, 'Order not found');
+  }
 
   return result as IOrder;
 };
 
-const deleteOrderFromDB = async (id: string): Promise<IOrder | null> => {
+const updateOrderStatusToDB = async (
+  id: string,
+  payload: Pick<Partial<IOrder>, 'orderStatus' | 'paymentStatus'>,
+): Promise<IOrder> => {
   if (!Types.ObjectId.isValid(id)) {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Invalid Order ID format');
   }
 
-  const isExist = await Order.findById(id).lean();
-  if (!isExist) {
+  const update: Record<string, unknown> = {};
+  if (payload.orderStatus) update.orderStatus = payload.orderStatus;
+  if (payload.paymentStatus) update.paymentStatus = payload.paymentStatus;
+
+  if (Object.keys(update).length === 0) {
+    throw new ApiError(
+      StatusCodes.BAD_REQUEST,
+      'Provide orderStatus or paymentStatus',
+    );
+  }
+
+  const result = await Order.findByIdAndUpdate(
+    id,
+    { $set: update },
+    { new: true, runValidators: true },
+  )
+    .select('-__v')
+    .populate(PRODUCT_POPULATE)
+    .lean();
+
+  if (!result) {
     throw new ApiError(StatusCodes.NOT_FOUND, 'Order not found');
   }
 
+  return result as IOrder;
+};
+
+const deleteOrderFromDB = async (id: string): Promise<IOrder> => {
+  if (!Types.ObjectId.isValid(id)) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, 'Invalid Order ID format');
+  }
+
   const result = await Order.findByIdAndDelete(id).lean();
+  if (!result) {
+    throw new ApiError(StatusCodes.NOT_FOUND, 'Order not found');
+  }
+
   return result as IOrder;
 };
 
@@ -262,5 +391,6 @@ export const OrderService = {
   getAllOrdersFromDB,
   getSingleOrderFromDB,
   updateOrderToDB,
+  updateOrderStatusToDB,
   deleteOrderFromDB,
 };

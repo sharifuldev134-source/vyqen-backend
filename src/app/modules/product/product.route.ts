@@ -1,6 +1,6 @@
 import express, { NextFunction, Request, Response } from 'express';
 import { USER_ROLES } from '../../../enums/user';
-import { upload } from '../../../helpers/imageUploadHelper';
+import { uploadImages } from '../../../helpers/imageUploadHelper';
 import auth from '../../middlewares/auth';
 import validateRequest from '../../middlewares/validateRequest';
 import { ProductController } from './product.controller';
@@ -14,10 +14,7 @@ const router = express.Router();
 router.post(
   '/create',
   auth(USER_ROLES.ADMIN),
-  upload.fields([
-    { name: 'images', maxCount: 3 },
-    { name: 'image', maxCount: 3 },
-  ]),
+  uploadImages,
   parseProductFormData,
   validateRequest(ProductValidation.createProductZodSchema),
   ProductController.createProduct,
@@ -33,10 +30,7 @@ router.get('/get-single/:id', ProductController.getSingleProduct);
 router.patch(
   '/update/:id',
   auth(USER_ROLES.ADMIN),
-  upload.fields([
-    { name: 'images', maxCount: 3 },
-    { name: 'image', maxCount: 3 },
-  ]),
+  uploadImages,
   parseProductFormData,
   validateRequest(ProductValidation.updateProductZodSchema),
   ProductController.updateProduct,

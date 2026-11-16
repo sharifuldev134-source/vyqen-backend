@@ -17,21 +17,14 @@ const deliveryDestinationSchema = z.object({
   orderNotes: z.string().optional(),
 });
 
+// Client only sends the delivery area (+ optional promo/discount).
+// subtotal, deliveryCharge and totalAmount are calculated on the server.
 const pricingSummarySchema = z.object({
-  subtotal: z
-    .number({ required_error: 'Subtotal is required' })
-    .min(0, 'Subtotal must be positive'),
   promoCode: z.string().optional(),
   discount: z.number().min(0).optional(),
   deliveryArea: z.enum(['inside_dhaka', 'outside_dhaka'], {
     required_error: 'Delivery area must be inside_dhaka or outside_dhaka',
   }),
-  deliveryCharge: z
-    .number({ required_error: 'Delivery charge is required' })
-    .min(0, 'Delivery charge must be positive'),
-  totalAmount: z
-    .number({ required_error: 'Total amount is required' })
-    .min(0, 'Total amount must be positive'),
 });
 
 const orderItemSchema = z.object({
@@ -72,7 +65,28 @@ const updateOrderZodSchema = z.object({
   }),
 });
 
+const updateOrderStatusZodSchema = z.object({
+  body: z
+    .object({
+      orderStatus: z
+        .enum([
+          'pending',
+          'confirmed',
+          'processing',
+          'shipped',
+          'delivered',
+          'cancelled',
+        ])
+        .optional(),
+      paymentStatus: z.enum(['unpaid', 'paid', 'refunded']).optional(),
+    })
+    .refine(b => b.orderStatus || b.paymentStatus, {
+      message: 'Provide orderStatus or paymentStatus',
+    }),
+});
+
 export const OrderValidation = {
+  updateOrderStatusZodSchema,
   createOrderZodSchema,
   updateOrderZodSchema,
 };

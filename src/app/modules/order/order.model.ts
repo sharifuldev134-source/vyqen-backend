@@ -159,9 +159,9 @@ const orderSchema = new Schema<IOrder, OrderModel>(
 (orderSchema as any).set('strictPopulate', false);
 
 // High-performance indexes
-orderSchema.index({ orderNumber: 1 });
 orderSchema.index({ orderStatus: 1, createdAt: -1 });
-orderSchema.index({ paymentStatus: 1 });
+orderSchema.index({ paymentStatus: 1, createdAt: -1 });
+orderSchema.index({ 'pricing.deliveryArea': 1, createdAt: -1 });
 orderSchema.index({ createdAt: -1 });
 orderSchema.index({ 'deliveryDestination.contactPhone': 1 });
 

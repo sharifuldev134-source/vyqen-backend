@@ -1,6 +1,9 @@
 import { UploadApiResponse, v2 as cloudinary } from 'cloudinary';
 import dotenv from 'dotenv';
+import { NextFunction, Request, Response } from 'express';
+import { StatusCodes } from 'http-status-codes';
 import multer from 'multer';
+import ApiError from '../errors/ApiError';
 
 dotenv.config();
 
@@ -15,10 +18,51 @@ export default cloudinary;
 // store file in memory as a buffer, so we can stream it to Cloudinary
 const storage = multer.memoryStorage();
 
+const ALLOWED_IMAGE_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+];
+export const MAX_PRODUCT_IMAGES = 10;
+
 export const upload = multer({
   storage,
-  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit
+  limits: { fileSize: 10 * 1024 * 1024, files: MAX_PRODUCT_IMAGES }, // 10MB each
+  fileFilter: (_req, file, cb) => {
+    if (ALLOWED_IMAGE_TYPES.includes(file.mimetype)) return cb(null, true);
+    cb(
+      new ApiError(
+        StatusCodes.BAD_REQUEST,
+        'Only JPG, PNG, WEBP, GIF or AVIF images are allowed',
+      ),
+    );
+  },
 });
+
+// Accepts images under ANY field name (images, image, files, images[] ...),
+// so drag & drop uploads from the frontend don't fail on field naming.
+// Multer errors are converted to clean 400 responses.
+export const uploadImages = (req: Request, res: Response, next: NextFunction) => {
+  upload.any()(req, res, (err: unknown) => {
+    if (!err) return next();
+    if (err instanceof multer.MulterError) {
+      const messages: Record<string, string> = {
+        LIMIT_FILE_SIZE: 'Each image must be 10MB or smaller',
+        LIMIT_FILE_COUNT: `Maximum ${MAX_PRODUCT_IMAGES} images allowed`,
+        LIMIT_UNEXPECTED_FILE: `Maximum ${MAX_PRODUCT_IMAGES} images allowed`,
+      };
+      return next(
+        new ApiError(
+          StatusCodes.BAD_REQUEST,
+          messages[err.code] || err.message,
+        ),
+      );
+    }
+    next(err);
+  });
+};
 
 export const uploadToCloudinary = (
   fileBuffer: Buffer,

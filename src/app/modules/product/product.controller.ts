@@ -5,19 +5,9 @@ import sendResponse from '../../../shared/sendResponse';
 import { ProductService } from './product.service';
 
 const extractFiles = (req: Request): Express.Multer.File[] => {
-  const files: Express.Multer.File[] = [];
-  if (req.files) {
-    if (Array.isArray(req.files)) {
-      files.push(...req.files);
-    } else {
-      const fields = req.files as { [fieldname: string]: Express.Multer.File[] };
-      if (fields.images) files.push(...fields.images);
-      if (fields.image) files.push(...fields.image);
-    }
-  } else if (req.file) {
-    files.push(req.file);
-  }
-  return files;
+  if (Array.isArray(req.files)) return req.files;
+  if (req.files) return Object.values(req.files).flat();
+  return req.file ? [req.file] : [];
 };
 
 const createProduct = catchAsync(async (req: Request, res: Response) => {

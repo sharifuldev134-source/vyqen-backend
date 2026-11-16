@@ -28,6 +28,14 @@ router.patch(
   OrderController.updateOrder,
 );
 
+// Update only orderStatus and/or paymentStatus (Admin only)
+router.patch(
+  '/update-status/:id',
+  auth(USER_ROLES.ADMIN),
+  validateRequest(OrderValidation.updateOrderStatusZodSchema),
+  OrderController.updateOrderStatus,
+);
+
 // Delete order (Admin only)
 router.delete(
   '/delete/:id',

@@ -53,6 +53,22 @@ const updateOrder = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+const updateOrderStatus = catchAsync(async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { orderStatus, paymentStatus } = req.body;
+  const result = await OrderService.updateOrderStatusToDB(id, {
+    orderStatus,
+    paymentStatus,
+  });
+
+  sendResponse(res, {
+    success: true,
+    statusCode: StatusCodes.OK,
+    message: 'Order status updated successfully',
+    data: result,
+  });
+});
+
 const deleteOrder = catchAsync(async (req: Request, res: Response) => {
   const { id } = req.params;
   const result = await OrderService.deleteOrderFromDB(id);
@@ -70,5 +86,6 @@ export const OrderController = {
   getAllOrders,
   getSingleOrder,
   updateOrder,
+  updateOrderStatus,
   deleteOrder,
 };

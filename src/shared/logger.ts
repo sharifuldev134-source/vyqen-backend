@@ -24,22 +24,28 @@ const myFormat = printf(
   },
 );
 
+const isServerless = !!process.env.VERCEL;
+
 const logger = createLogger({
   level: 'info',
   format: combine(label({ label: 'VYQEN' }), timestamp(), myFormat),
   transports: [
     new transports.Console(),
-    new DailyRotateFile({
-      filename: path.join(
-        process.cwd(),
-        'winston',
-        'success',
-        '%DATE%-success.log',
-      ),
-      datePattern: 'DD-MM-YYYY-HH',
-      maxSize: '20m',
-      maxFiles: '1d',
-    }),
+    ...(isServerless
+      ? []
+      : [
+          new DailyRotateFile({
+            filename: path.join(
+              process.cwd(),
+              'winston',
+              'success',
+              '%DATE%-success.log',
+            ),
+            datePattern: 'DD-MM-YYYY-HH',
+            maxSize: '20m',
+            maxFiles: '1d',
+          }),
+        ]),
   ],
 });
 
@@ -48,17 +54,21 @@ const errorLogger = createLogger({
   format: combine(label({ label: 'VYQEN' }), timestamp(), myFormat),
   transports: [
     new transports.Console(),
-    new DailyRotateFile({
-      filename: path.join(
-        process.cwd(),
-        'winston',
-        'error',
-        '%DATE%-error.log',
-      ),
-      datePattern: 'DD-MM-YYYY-HH',
-      maxSize: '20m',
-      maxFiles: '1d',
-    }),
+    ...(isServerless
+      ? []
+      : [
+          new DailyRotateFile({
+            filename: path.join(
+              process.cwd(),
+              'winston',
+              'error',
+              '%DATE%-error.log',
+            ),
+            datePattern: 'DD-MM-YYYY-HH',
+            maxSize: '20m',
+            maxFiles: '1d',
+          }),
+        ]),
   ],
 });
 

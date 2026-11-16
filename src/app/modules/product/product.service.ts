@@ -156,7 +156,7 @@ const getAllProductsFromDB = async (query: Record<string, unknown>) => {
   // Run find and countDocuments in parallel
   const [result, total] = await Promise.all([
     Product.find(whereConditions)
-      .populate('category', 'name displayOrder isActive')
+      .populate('category', 'name displayOrder isActive type')
       .sort(sortConditions)
       .skip(skip)
       .limit(size)
@@ -264,7 +264,11 @@ const updateProductToDB = async (
 
   // 1. If deleteImages is provided, remove those images
   const toDeleteImages = (payload as any).deleteImages;
-  if (toDeleteImages && Array.isArray(toDeleteImages) && toDeleteImages.length > 0) {
+  if (
+    toDeleteImages &&
+    Array.isArray(toDeleteImages) &&
+    toDeleteImages.length > 0
+  ) {
     const toDeleteSet = new Set(toDeleteImages);
     const removedFromList = currentImages.filter(img => toDeleteSet.has(img));
     currentImages = currentImages.filter(img => !toDeleteSet.has(img));

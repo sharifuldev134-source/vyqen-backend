@@ -23,6 +23,9 @@ router.post(
 // Get all products (with search, category, inStock, badge, price filters & pagination)
 router.get('/get-all', ProductController.getAllProducts);
 
+// Get products of a category (search, price, badge, inStock filters & pagination)
+router.get('/by-category/:categoryId', ProductController.getProductsByCategory);
+
 // Get single product
 router.get('/get-single/:id', ProductController.getSingleProduct);
 

@@ -34,6 +34,24 @@ const getAllProducts = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+const getProductsByCategory = catchAsync(
+  async (req: Request, res: Response) => {
+    const { categoryId } = req.params;
+    const result = await ProductService.getProductsByCategoryFromDB(
+      categoryId,
+      req.query,
+    );
+
+    sendResponse(res, {
+      success: true,
+      statusCode: StatusCodes.OK,
+      message: `Products of "${result.category.name}" retrieved successfully`,
+      pagination: result.meta,
+      data: result.data,
+    });
+  },
+);
+
 const getSingleProduct = catchAsync(async (req: Request, res: Response) => {
   const { id } = req.params;
   const result = await ProductService.getSingleProductFromDB(id);
@@ -90,6 +108,7 @@ const deleteProduct = catchAsync(async (req: Request, res: Response) => {
 export const ProductController = {
   createProduct,
   getAllProducts,
+  getProductsByCategory,
   getSingleProduct,
   updateProduct,
   updateProductStatus,

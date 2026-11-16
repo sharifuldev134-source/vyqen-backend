@@ -96,9 +96,10 @@ const getAllProductsFromDB = async (query: Record<string, unknown>) => {
 
   // Filter by category
   if (category) {
-    if (Types.ObjectId.isValid(category as string)) {
-      anyConditions.push({ category: new Types.ObjectId(category as string) });
+    if (!Types.ObjectId.isValid(category as string)) {
+      throw new ApiError(StatusCodes.BAD_REQUEST, 'Invalid Category ID format');
     }
+    anyConditions.push({ category: new Types.ObjectId(category as string) });
   }
 
   // Filter by badge
@@ -172,6 +173,28 @@ const getAllProductsFromDB = async (query: Record<string, unknown>) => {
     },
     data: result,
   };
+};
+
+const getProductsByCategoryFromDB = async (
+  categoryId: string,
+  query: Record<string, unknown>,
+) => {
+  if (!Types.ObjectId.isValid(categoryId)) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, 'Invalid Category ID format');
+  }
+
+  const category = await Category.findById(categoryId)
+    .select('_id name displayOrder isActive')
+    .lean();
+  if (!category) {
+    throw new ApiError(StatusCodes.NOT_FOUND, 'Category not found');
+  }
+
+  // Reuse the same search / price / badge / stock filters + pagination.
+  // The path param always wins over any ?category= in the query string.
+  const result = await getAllProductsFromDB({ ...query, category: categoryId });
+
+  return { ...result, category };
 };
 
 const getSingleProductFromDB = async (id: string): Promise<IProduct | null> => {
@@ -380,6 +403,7 @@ const deleteProductFromDB = async (id: string): Promise<IProduct | null> => {
 export const ProductService = {
   createProductToDB,
   getAllProductsFromDB,
+  getProductsByCategoryFromDB,
   getSingleProductFromDB,
   updateProductToDB,
   updateProductStatusToDB,

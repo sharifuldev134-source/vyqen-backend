@@ -5,6 +5,7 @@ export type ICategory = {
   designCount?: number;
   displayOrder?: number;
   isActive?: boolean;
+  type?: string;
 };
 
 export type CategoryModel = Model<ICategory>;

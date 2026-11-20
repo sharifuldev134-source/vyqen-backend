@@ -41,6 +41,7 @@ const firebasePrivateKey = process.env.FIREBASE_PRIVATE_KEY
 
 export default {
   ip_address: process.env.IP_ADDRESS,
+  base_url: process.env.BASE_URL,
   database_url: process.env.DATABASE_URL,
   node_env: process.env.NODE_ENV,
   port: process.env.PORT,

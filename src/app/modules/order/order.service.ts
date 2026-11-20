@@ -415,6 +415,16 @@ const getDailyOrderStatsFromDB = async (query: Record<string, unknown>) => {
         cancelledOrders: {
           $sum: { $cond: [{ $eq: ['$orderStatus', 'cancelled'] }, 1, 0] },
         },
+        // paymentStatus paid order-er per day total amount
+        revenue: {
+          $sum: {
+            $cond: [
+              { $eq: ['$paymentStatus', 'paid'] },
+              '$pricing.totalAmount',
+              0,
+            ],
+          },
+        },
       },
     },
     {
@@ -425,6 +435,7 @@ const getDailyOrderStatsFromDB = async (query: Record<string, unknown>) => {
         pendingOrders: 1,
         completedOrders: 1,
         cancelledOrders: 1,
+        revenue: 1,
       },
     },
     { $sort: { date: -1 } },

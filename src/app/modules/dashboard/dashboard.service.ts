@@ -37,10 +37,32 @@ const getRecentContactsFromDB = async (limit?: unknown) => {
 
 const getOverviewFromDB = async () => {
   const [revenueAgg, statusAgg, totalProducts] = await Promise.all([
-    // Revenue counts only delivered + paid orders
     Order.aggregate([
-      { $match: { orderStatus: 'delivered', paymentStatus: 'paid' } },
-      { $group: { _id: null, totalRevenue: { $sum: '$pricing.totalAmount' } } },
+      {
+        $group: {
+          _id: null,
+          // delivered হয়নি এমন order (cancelled বাদে)
+          totalOrderAmount: {
+            $sum: {
+              $cond: [
+                { $in: ['$orderStatus', ['delivered', 'cancelled']] },
+                0,
+                '$pricing.totalAmount',
+              ],
+            },
+          },
+          // paymentStatus paid
+          deliveredAmount: {
+            $sum: {
+              $cond: [
+                { $eq: ['$paymentStatus', 'paid'] },
+                '$pricing.totalAmount',
+                0,
+              ],
+            },
+          },
+        },
+      },
     ]),
     Order.aggregate([{ $group: { _id: '$orderStatus', count: { $sum: 1 } } }]),
     Product.countDocuments(),
@@ -61,7 +83,8 @@ const getOverviewFromDB = async () => {
   }
 
   return {
-    totalRevenue: revenueAgg[0]?.totalRevenue ?? 0,
+    totalOrderAmount: revenueAgg[0]?.totalOrderAmount ?? 0,
+    deliveredAmount: revenueAgg[0]?.deliveredAmount ?? 0,
     totalOrders,
     totalProducts,
     orderStatusCount,

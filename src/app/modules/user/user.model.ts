@@ -67,7 +67,22 @@ const userSchema = new Schema<IUser, UserModal>(
       select: 0,
     },
   },
-  { timestamps: true },
+  {
+    timestamps: true,
+    toJSON: {
+      transform: (_doc, ret: Record<string, any>) => {
+        // DB-তে relative path থাকে (unlink এর জন্য), response এ full URL যাবে
+        if (ret.image && !/^https?:\/\//i.test(ret.image)) {
+          const base = (
+            config.base_url ||
+            `http://${config.ip_address}:${config.port}`
+          ).replace(/\/$/, '');
+          ret.image = `${base}${ret.image.startsWith('/') ? '' : '/'}${ret.image}`;
+        }
+        return ret;
+      },
+    },
+  },
 );
 
 

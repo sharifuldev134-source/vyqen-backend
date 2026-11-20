@@ -386,7 +386,53 @@ const deleteOrderFromDB = async (id: string): Promise<IOrder> => {
   return result as IOrder;
 };
 
+// Per-day order stats: total, pending, completed (delivered), cancelled
+// Query: ?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD (defaults to last 30 days)
+const getDailyOrderStatsFromDB = async (query: Record<string, unknown>) => {
+  const end = query.endDate ? new Date(query.endDate as string) : new Date();
+  const start = query.startDate
+    ? new Date(query.startDate as string)
+    : new Date(end.getTime() - 29 * 24 * 60 * 60 * 1000);
+
+  if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, 'Invalid date format');
+  }
+  start.setUTCHours(0, 0, 0, 0);
+  end.setUTCHours(23, 59, 59, 999);
+
+  return Order.aggregate([
+    { $match: { createdAt: { $gte: start, $lte: end } } },
+    {
+      $group: {
+        _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } },
+        totalOrders: { $sum: 1 },
+        pendingOrders: {
+          $sum: { $cond: [{ $eq: ['$orderStatus', 'pending'] }, 1, 0] },
+        },
+        completedOrders: {
+          $sum: { $cond: [{ $eq: ['$orderStatus', 'delivered'] }, 1, 0] },
+        },
+        cancelledOrders: {
+          $sum: { $cond: [{ $eq: ['$orderStatus', 'cancelled'] }, 1, 0] },
+        },
+      },
+    },
+    {
+      $project: {
+        _id: 0,
+        date: '$_id',
+        totalOrders: 1,
+        pendingOrders: 1,
+        completedOrders: 1,
+        cancelledOrders: 1,
+      },
+    },
+    { $sort: { date: -1 } },
+  ]);
+};
+
 export const OrderService = {
+  getDailyOrderStatsFromDB,
   createOrderToDB,
   getAllOrdersFromDB,
   getSingleOrderFromDB,

@@ -17,6 +17,13 @@ router.post(
 // Get all orders (Admin only, with filters, search, pagination)
 router.get('/get-all', auth(USER_ROLES.ADMIN), OrderController.getAllOrders);
 
+// Daily order stats (Admin only) - must be before /get-single/:id
+router.get(
+  '/daily-stats',
+  auth(USER_ROLES.ADMIN),
+  OrderController.getDailyOrderStats,
+);
+
 // Get single order by ID or orderNumber
 router.get('/get-single/:id', OrderController.getSingleOrder);
 

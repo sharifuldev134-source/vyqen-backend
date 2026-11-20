@@ -81,7 +81,19 @@ const deleteOrder = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+const getDailyOrderStats = catchAsync(async (req: Request, res: Response) => {
+  const result = await OrderService.getDailyOrderStatsFromDB(req.query);
+
+  sendResponse(res, {
+    success: true,
+    statusCode: StatusCodes.OK,
+    message: 'Daily order stats retrieved successfully',
+    data: result,
+  });
+});
+
 export const OrderController = {
+  getDailyOrderStats,
   createOrder,
   getAllOrders,
   getSingleOrder,

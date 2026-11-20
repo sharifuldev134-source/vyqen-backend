@@ -6,6 +6,7 @@ import { ProductRoutes } from '../app/modules/product/product.route';
 import { UserRoutes } from '../app/modules/user/user.route';
 import { DashboardRoutes } from '../app/modules/dashboard/dashboard.route';
 import { ContactusRoutes } from '../app/modules/contactus/contactus.route';
+import { SettingRoutes } from '../app/modules/setting/setting.route';
 
 const router = express.Router();
 
@@ -17,6 +18,7 @@ const apiRoutes = [
   { path: '/order', route: OrderRoutes },
   { path: '/contactus', route: ContactusRoutes },
   { path: '/dashboard', route: DashboardRoutes },
+  { path: '/setting', route: SettingRoutes },
 ];
 
 apiRoutes.forEach(route => router.use(route.path, route.route));

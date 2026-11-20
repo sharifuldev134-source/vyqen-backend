@@ -20,6 +20,13 @@ router.post(
   ProductController.createProduct,
 );
 
+// Product stats (total, in stock, out of stock, average price)
+router.get(
+  '/stats',
+  auth(USER_ROLES.ADMIN),
+  ProductController.getProductStats,
+);
+
 // Get all products (with search, category, inStock, badge, price filters & pagination)
 router.get('/get-all', ProductController.getAllProducts);
 

@@ -105,7 +105,19 @@ const deleteProduct = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+const getProductStats = catchAsync(async (req: Request, res: Response) => {
+  const result = await ProductService.getProductStatsFromDB();
+
+  sendResponse(res, {
+    success: true,
+    statusCode: StatusCodes.OK,
+    message: 'Product stats retrieved successfully',
+    data: result,
+  });
+});
+
 export const ProductController = {
+  getProductStats,
   createProduct,
   getAllProducts,
   getProductsByCategory,

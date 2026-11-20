@@ -404,7 +404,29 @@ const deleteProductFromDB = async (id: string): Promise<IProduct | null> => {
   return isExist as IProduct;
 };
 
+const getProductStatsFromDB = async () => {
+  const [stats] = await Product.aggregate([
+    {
+      $group: {
+        _id: null,
+        totalProducts: { $sum: 1 },
+        inStockCount: { $sum: { $cond: ['$inStock', 1, 0] } },
+        outOfStockCount: { $sum: { $cond: ['$inStock', 0, 1] } },
+        averagePrice: { $avg: '$price' },
+      },
+    },
+  ]);
+
+  return {
+    totalProducts: stats?.totalProducts ?? 0,
+    inStockCount: stats?.inStockCount ?? 0,
+    outOfStockCount: stats?.outOfStockCount ?? 0,
+    averagePrice: Number((stats?.averagePrice ?? 0).toFixed(2)),
+  };
+};
+
 export const ProductService = {
+  getProductStatsFromDB,
   createProductToDB,
   getAllProductsFromDB,
   getProductsByCategoryFromDB,

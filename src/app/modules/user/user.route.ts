@@ -1,29 +1,16 @@
-import express, { NextFunction, Request, Response } from 'express';
+import express from 'express';
 import { USER_ROLES } from '../../../enums/user';
 import auth from '../../middlewares/auth';
-import fileUploadHandler from '../../middlewares/fileUploadHandler';
+import { uploadImages } from '../../../helpers/imageUploadHelper';
 import { UserController } from './user.controller';
-import { UserValidation } from './user.validation';
 const router = express.Router();
-
-
-
 
 router.patch(
   '/update-profile',
-  fileUploadHandler,
   auth(USER_ROLES.ADMIN),
-  (req: Request, res: Response, next: NextFunction) => {
-    if (req.body.data) {
-      req.body = UserValidation.updateZodSchema.parse(
-        JSON.parse(req.body.data),
-      );
-    }
-    return UserController.updateProfile(req, res, next);
-  },
+  uploadImages, // multipart: image file (any field name) + name/phone/address
+  UserController.updateProfile,
 );
-
-
 
 router.get(
   '/get-user-details',

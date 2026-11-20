@@ -8,7 +8,10 @@ import generateOTP from '../../../util/generateOTP';
 import { IUser } from './user.interface';
 import { User } from './user.model';
 
-import unlinkFile from '../../../shared/unlinkFile';
+import {
+  deleteFromCloudinary,
+  getPublicIdFromUrl,
+} from '../../../helpers/imageUploadHelper';
 
 
 
@@ -39,13 +42,15 @@ const updateProfileToDB = async (
     throw new ApiError(StatusCodes.BAD_REQUEST, "User doesn't exist!");
   }
 
-  if (payload.image && isExistUser.image) {
-    unlinkFile(isExistUser.image as string);
-  }
-
   const updateDoc = await User.findOneAndUpdate({ _id: id }, payload, {
     new: true,
   });
+
+  // Notun image save hoye gele purono image Cloudinary theke muche felbo
+  if (payload.image && isExistUser.image) {
+    const publicId = getPublicIdFromUrl(isExistUser.image as string);
+    if (publicId) await deleteFromCloudinary(publicId);
+  }
 
   return updateDoc;
 };

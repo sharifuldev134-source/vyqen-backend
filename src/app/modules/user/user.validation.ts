@@ -12,15 +12,7 @@ const updateZodSchema = z.object({
   address: z.string().optional(),
 });
 
-const updateLocationZodSchema = z.object({
-  body: z.object({
-    longitude: z.string({ required_error: 'Longitude is required' }),
-    latitude: z.string({ required_error: 'Latitude is required' }),
-  }),
-});
-
 export const UserValidation = {
   createUserZodSchema,
   updateZodSchema,
-  updateLocationZodSchema,
 };

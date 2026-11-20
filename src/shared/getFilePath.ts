@@ -6,6 +6,7 @@ export const getFilePathMultiple = (
   folderName: IFolderName
 ) => {
   let value: any;
+  if (!files) return value;
   Object.entries(files).forEach(([key, _value]: any) => {
     if (fieldname === key) {
       value = _value.map((v: any) => `/${folderName}s/${v.filename}`);

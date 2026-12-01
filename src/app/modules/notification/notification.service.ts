@@ -1,22 +1,18 @@
 import { StatusCodes } from 'http-status-codes';
 import ApiError from '../../../errors/ApiError';
-import { socketHelper } from '../../../helpers/socketHelper';
 import { errorLogger } from '../../../shared/logger';
 import { INotification } from './notification.interface';
 import { Notification } from './notification.model';
 
-export const NOTIFICATION_EVENT = 'notification';
-
 const MAX_PAGE_SIZE = 100;
 
-// DB-te save kore, tarpor admin-der kache real-time pathay.
+// Notification DB-te save kore.
 // Kono error hole shudhu log kore — order / contact create fail korbe na.
 const sendNotification = async (
   payload: Pick<INotification, 'type' | 'title' | 'message' | 'refId'>,
 ) => {
   try {
-    const notification = await Notification.create(payload);
-    socketHelper.emitToAdmins(NOTIFICATION_EVENT, notification);
+    await Notification.create(payload);
   } catch (error) {
     errorLogger.error('Failed to send notification', error);
   }

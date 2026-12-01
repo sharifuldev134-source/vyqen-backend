@@ -136,7 +136,7 @@ const createOrderToDB = async (payload: IOrder): Promise<IOrder> => {
     }
   }
 
-  // Admin-ke real-time notification (await kori na, order response deri hobe na)
+  // Admin notification save (await kori na, order response deri hobe na)
   void NotificationService.sendNotification({
     type: 'order',
     title: 'New order received',

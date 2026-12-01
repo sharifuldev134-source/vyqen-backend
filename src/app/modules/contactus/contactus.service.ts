@@ -7,7 +7,7 @@ import { inquiry } from './contactus.model';
 const createInquery = async (payload: IInquiry) => {
   const result = await inquiry.create(payload);
 
-  // Admin-ke real-time notification
+  // Admin notification save
   void NotificationService.sendNotification({
     type: 'contact',
     title: 'New contact message',

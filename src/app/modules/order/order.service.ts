@@ -1,6 +1,7 @@
 import { StatusCodes } from 'http-status-codes';
 import { Types } from 'mongoose';
 import ApiError from '../../../errors/ApiError';
+import { NotificationService } from '../notification/notification.service';
 import { Product } from '../product/product.model';
 import { IOrder } from './order.interface';
 import { calculatePricing, DELIVERY_CHARGES } from './order.constant';
@@ -100,7 +101,7 @@ const createOrderToDB = async (payload: IOrder): Promise<IOrder> => {
   }));
 
   // Pricing is calculated on the server:
-  // subtotal (products only) + deliveryCharge (separate) - discount = totalAmount
+  // totalAmount = subtotal (products only) - discount; deliveryCharge stays separate
   const subtotal = payload.items.reduce(
     (sum, item) => sum + (item.price ?? 0) * item.quantity,
     0,
@@ -134,6 +135,14 @@ const createOrderToDB = async (payload: IOrder): Promise<IOrder> => {
       }
     }
   }
+
+  // Admin-ke real-time notification (await kori na, order response deri hobe na)
+  void NotificationService.sendNotification({
+    type: 'order',
+    title: 'New order received',
+    message: `${created.deliveryDestination?.fullName ?? 'A customer'} placed order #${created.orderNumber} (৳${created.pricing.totalAmount})`,
+    refId: created._id,
+  });
 
   // Build populated response from already-fetched products (no extra DB query)
   const order: any = created.toObject();

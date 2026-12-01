@@ -69,10 +69,6 @@ const productSchema = new Schema<IProduct, ProductModel>(
       min: [0, 'Price must be positive'],
       index: true,
     },
-    originalPrice: {
-      type: Number,
-      default: null,
-    },
     inStock: {
       type: Boolean,
       default: true,

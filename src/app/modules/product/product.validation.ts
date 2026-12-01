@@ -32,7 +32,6 @@ const createProductZodSchema = z.object({
     price: z
       .number({ required_error: 'Price is required' })
       .min(0, 'Price must be positive'),
-    originalPrice: z.number().optional().nullable(),
     inStock: z.boolean().optional(),
     stockStatusText: z.string().optional(),
     images: z.array(z.string()).optional(),
@@ -48,7 +47,6 @@ const updateProductZodSchema = z.object({
     shortDescription: z.string().min(1).optional(),
     fullDescription: z.string().min(1).optional(),
     price: z.number().min(0).optional(),
-    originalPrice: z.number().optional().nullable(),
     inStock: z.boolean().optional(),
     stockStatusText: z.string().optional(),
     images: z.array(z.string()).optional(),

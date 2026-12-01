@@ -1,10 +1,20 @@
 import { StatusCodes } from 'http-status-codes';
 import ApiError from '../../../errors/ApiError';
+import { NotificationService } from '../notification/notification.service';
 import { IInquiry } from './contactus.interface';
 import { inquiry } from './contactus.model';
 
 const createInquery = async (payload: IInquiry) => {
   const result = await inquiry.create(payload);
+
+  // Admin-ke real-time notification
+  void NotificationService.sendNotification({
+    type: 'contact',
+    title: 'New contact message',
+    message: `${result.name} (${result.phone}) sent a message`,
+    refId: result._id,
+  });
+
   return result;
 };
 

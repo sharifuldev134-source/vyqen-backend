@@ -22,7 +22,7 @@ export const calculatePricing = (
     promoCode,
     discount: safeDiscount,
     deliveryArea,
-    deliveryCharge, // delivery charge, kept as a separate field
-    totalAmount: subtotal - safeDiscount + deliveryCharge,
+    deliveryCharge, // delivery charge, kept separate (NOT added to totalAmount)
+    totalAmount: subtotal - safeDiscount,
   };
 };

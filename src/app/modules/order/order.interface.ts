@@ -15,7 +15,7 @@ export interface IPricingSummary {
   discount?: number; // e.g., 50
   deliveryArea: 'inside_dhaka' | 'outside_dhaka';
   deliveryCharge: number; // 60 (Inside Dhaka) or 120 (Outside Dhaka)
-  totalAmount: number; // Final payable amount
+  totalAmount: number; // subtotal - discount (delivery charge NOT included)
 }
 
 export interface IOrderItem {

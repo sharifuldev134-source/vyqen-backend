@@ -61,13 +61,6 @@ export const parseProductFormData = (
     req.body.price = Number(req.body.price);
   }
 
-  if (
-    typeof req.body.originalPrice === 'string' &&
-    req.body.originalPrice !== ''
-  ) {
-    req.body.originalPrice = Number(req.body.originalPrice);
-  }
-
   if (typeof req.body.inStock === 'string') {
     req.body.inStock = req.body.inStock === 'true';
   }

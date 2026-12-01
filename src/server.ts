@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import app from './app';
 import config from './config';
 import seedAdmin from './DB';
+import { socketHelper } from './helpers/socketHelper';
 import { errorLogger, logger } from './shared/logger';
 
 //uncaught exception
@@ -27,6 +28,9 @@ async function main() {
         colors.yellow(`♻️  Application listening on port:${config.port}`),
       );
     });
+
+    // Real-time notification (socket.io) same server/port e
+    socketHelper.initSocket(server);
 
     // server = app.listen(port, '0.0.0.0', () => {
     //   logger.info(colors.yellow(`♻️ Application listening on port: ${port}`));

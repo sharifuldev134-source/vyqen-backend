@@ -19,7 +19,6 @@ export interface IProduct {
   fullDescription: string; // মডাল/ডিটেইলস পেজের বিস্তারিত বিবরণ
 
   price: number; // বর্তমান দাম: 340
-  originalPrice?: number; // আগের দাম (ডিসকাউন্ট থাকলে): 420
 
   inStock: boolean; // true ("In Stock")
   stockStatusText?: string; // "In Stock (Ready to dispatch)"

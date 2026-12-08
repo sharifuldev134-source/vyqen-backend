@@ -20,7 +20,8 @@ export interface IProduct {
 
   price: number; // বর্তমান দাম: 340
 
-  inStock: boolean; // true ("In Stock")
+  stockQuantity: number; // koyta product stock-e ache (order hole kome jay)
+  inStock: boolean; // stockQuantity > 0 hole true (auto)
   stockStatusText?: string; // "In Stock (Ready to dispatch)"
 
   images: string[]; // মেইন ইমেজ ও থাম্বনেইল গ্যালারির URL অ্যারে

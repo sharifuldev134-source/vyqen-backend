@@ -325,6 +325,12 @@ const updateProductToDB = async (
 
   delete (payload as any).deleteImages;
 
+  // stockQuantity change hole inStock auto set
+  if (payload.stockQuantity !== undefined) {
+    payload.stockQuantity = Number(payload.stockQuantity);
+    payload.inStock = payload.stockQuantity > 0;
+  }
+
   const result = await Product.findByIdAndUpdate(id, payload, {
     new: true,
     runValidators: true,

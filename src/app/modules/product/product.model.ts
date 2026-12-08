@@ -69,6 +69,15 @@ const productSchema = new Schema<IProduct, ProductModel>(
       min: [0, 'Price must be positive'],
       index: true,
     },
+    stockQuantity: {
+      type: Number,
+      default: 0,
+      min: [0, 'Stock quantity cannot be negative'],
+      validate: {
+        validator: Number.isInteger,
+        message: 'Stock quantity must be an integer',
+      },
+    },
     inStock: {
       type: Boolean,
       default: true,
@@ -96,6 +105,14 @@ const productSchema = new Schema<IProduct, ProductModel>(
     },
   },
 );
+
+// inStock always follows stockQuantity on create / save
+productSchema.pre('save', function (next) {
+  if (this.isModified('stockQuantity') || this.isNew) {
+    this.inStock = this.stockQuantity > 0;
+  }
+  next();
+});
 
 // Indexes for high performance querying and sorting
 productSchema.index({ category: 1, createdAt: -1 });

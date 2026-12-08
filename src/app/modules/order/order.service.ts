@@ -45,6 +45,66 @@ const generateOrderNumber = (): string => {
   return `VYQ-${dateStr}-${randomSuffix}`;
 };
 
+type StockItem = { productId: Types.ObjectId | string; quantity: number };
+
+// Stock ferot dey (order fail / cancel hole)
+const restoreStock = async (items: StockItem[]) => {
+  if (!items.length) return;
+  await Product.bulkWrite(
+    items.map(item => ({
+      updateOne: {
+        filter: { _id: item.productId },
+        update: [
+          {
+            $set: {
+              stockQuantity: {
+                $add: [{ $ifNull: ['$stockQuantity', 0] }, item.quantity],
+              },
+              inStock: true,
+            },
+          },
+        ],
+      },
+    })),
+  );
+};
+
+// Atomic vabe stock komay. Kono product-e jothesto stock na thakle
+// age koma product-gulo rollback kore error dey.
+const reserveStock = async (
+  items: StockItem[],
+  titles: Map<string, string>,
+) => {
+  const reserved: StockItem[] = [];
+  for (const item of items) {
+    const updated = await Product.findOneAndUpdate(
+      {
+        _id: item.productId,
+        inStock: true,
+        stockQuantity: { $gte: item.quantity },
+      },
+      [
+        {
+          $set: {
+            stockQuantity: { $subtract: ['$stockQuantity', item.quantity] },
+            inStock: { $gt: [{ $subtract: ['$stockQuantity', item.quantity] }, 0] },
+          },
+        },
+      ],
+      { new: true, projection: { _id: 1 } },
+    ).lean();
+
+    if (!updated) {
+      await restoreStock(reserved);
+      throw new ApiError(
+        StatusCodes.BAD_REQUEST,
+        `"${titles.get(String(item.productId)) ?? 'Product'}" is out of stock or does not have enough quantity`,
+      );
+    }
+    reserved.push(item);
+  }
+};
+
 const createOrderToDB = async (payload: IOrder): Promise<IOrder> => {
   if (!payload.items || payload.items.length === 0) {
     throw new ApiError(
@@ -74,7 +134,7 @@ const createOrderToDB = async (payload: IOrder): Promise<IOrder> => {
   const productIds = [...mergedItems.keys()];
 
   const existingProducts = await Product.find({ _id: { $in: productIds } })
-    .select('_id title images price inStock')
+    .select('_id title images price inStock stockQuantity')
     .lean();
 
   if (existingProducts.length !== productIds.length) {
@@ -86,12 +146,18 @@ const createOrderToDB = async (payload: IOrder): Promise<IOrder> => {
 
   const productMap = new Map(existingProducts.map(p => [String(p._id), p]));
 
-  const outOfStock = existingProducts.find(p => p.inStock === false);
-  if (outOfStock) {
-    throw new ApiError(
-      StatusCodes.BAD_REQUEST,
-      `"${outOfStock.title}" is out of stock`,
-    );
+  // Quick pre-check (final check atomic vabe reserveStock-e hoy)
+  for (const [pid, item] of mergedItems) {
+    const product = productMap.get(pid)!;
+    const available = product.stockQuantity ?? 0;
+    if (product.inStock === false || available < item.quantity) {
+      throw new ApiError(
+        StatusCodes.BAD_REQUEST,
+        available > 0
+          ? `"${product.title}" has only ${available} item(s) in stock`
+          : `"${product.title}" is out of stock`,
+      );
+    }
   }
 
   // Unit price always comes from DB (client price is never trusted)
@@ -116,6 +182,16 @@ const createOrderToDB = async (payload: IOrder): Promise<IOrder> => {
     payload.pricing.promoCode,
   );
 
+  // Order create-er age stock komano (fail hole rollback)
+  const stockItems: StockItem[] = payload.items.map(i => ({
+    productId: i.productId,
+    quantity: i.quantity,
+  }));
+  await reserveStock(
+    stockItems,
+    new Map(existingProducts.map(p => [String(p._id), p.title])),
+  );
+
   payload.orderStatus = payload.orderStatus || 'pending';
   payload.paymentStatus = payload.paymentStatus || 'unpaid';
   payload.paymentMethod = payload.paymentMethod || 'cod';
@@ -131,6 +207,8 @@ const createOrderToDB = async (payload: IOrder): Promise<IOrder> => {
       const isDuplicateOrderNumber =
         error?.code === 11000 && error?.keyPattern?.orderNumber;
       if (!isDuplicateOrderNumber || attempt >= MAX_ORDER_NUMBER_RETRY) {
+        // Order save fail -> stock ferot
+        await restoreStock(stockItems);
         throw error;
       }
     }
@@ -288,6 +366,75 @@ const flattenNested = (
   }
 };
 
+// Order update + stock sync:
+//  - non-cancelled -> cancelled : stock ferot
+//  - cancelled -> onno status   : abar stock komano
+const updateOrderWithStock = async (
+  id: string,
+  update: Record<string, unknown>,
+) => {
+  const newStatus = update.orderStatus as IOrder['orderStatus'] | undefined;
+
+  if (!newStatus) {
+    return Order.findByIdAndUpdate(
+      id,
+      { $set: update },
+      { new: true, runValidators: true },
+    );
+  }
+
+  const current = await Order.findById(id).select('orderStatus items').lean();
+  if (!current) return null;
+
+  const wasCancelled = current.orderStatus === 'cancelled';
+  const willCancel = newStatus === 'cancelled';
+
+  if (wasCancelled === willCancel) {
+    return Order.findByIdAndUpdate(
+      id,
+      { $set: update },
+      { new: true, runValidators: true },
+    );
+  }
+
+  const stockItems: StockItem[] = current.items.map(i => ({
+    productId: i.productId,
+    quantity: i.quantity,
+  }));
+
+  if (!wasCancelled && willCancel) {
+    // Status condition dile duibar cancel korle duibar stock ferot hobe na
+    const result = await Order.findOneAndUpdate(
+      { _id: id, orderStatus: { $ne: 'cancelled' } },
+      { $set: update },
+      { new: true, runValidators: true },
+    );
+    if (result) await restoreStock(stockItems);
+    return result ?? Order.findById(id);
+  }
+
+  // cancelled -> active: age stock reserve, tarpor status update
+  const products = await Product.find({
+    _id: { $in: stockItems.map(i => i.productId) },
+  })
+    .select('_id title')
+    .lean();
+  await reserveStock(
+    stockItems,
+    new Map(products.map(p => [String(p._id), p.title])),
+  );
+  const result = await Order.findOneAndUpdate(
+    { _id: id, orderStatus: 'cancelled' },
+    { $set: update },
+    { new: true, runValidators: true },
+  );
+  if (!result) {
+    await restoreStock(stockItems);
+    return Order.findById(id);
+  }
+  return result;
+};
+
 const updateOrderToDB = async (
   id: string,
   payload: Partial<IOrder>,
@@ -330,15 +477,13 @@ const updateOrderToDB = async (
     throw new ApiError(StatusCodes.BAD_REQUEST, 'No valid fields to update');
   }
 
-  // Single query: null result means not found (no pre-check findById)
-  const result = await Order.findByIdAndUpdate(
-    id,
-    { $set: update },
-    { new: true, runValidators: true },
-  )
-    .select('-__v')
-    .populate(PRODUCT_POPULATE)
-    .lean();
+  const updated = await updateOrderWithStock(id, update);
+  const result = updated
+    ? await Order.findById(updated._id)
+        .select('-__v')
+        .populate(PRODUCT_POPULATE)
+        .lean()
+    : null;
 
   if (!result) {
     throw new ApiError(StatusCodes.NOT_FOUND, 'Order not found');
@@ -366,14 +511,13 @@ const updateOrderStatusToDB = async (
     );
   }
 
-  const result = await Order.findByIdAndUpdate(
-    id,
-    { $set: update },
-    { new: true, runValidators: true },
-  )
-    .select('-__v')
-    .populate(PRODUCT_POPULATE)
-    .lean();
+  const updated = await updateOrderWithStock(id, update);
+  const result = updated
+    ? await Order.findById(updated._id)
+        .select('-__v')
+        .populate(PRODUCT_POPULATE)
+        .lean()
+    : null;
 
   if (!result) {
     throw new ApiError(StatusCodes.NOT_FOUND, 'Order not found');
